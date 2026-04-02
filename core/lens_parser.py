@@ -9,7 +9,7 @@ import json
 import re
 from typing import Any
 
-from app.config import logger
+from app.config import COMPOSITION_MATERIALS, FABRIC_TYPES, STANDARD_COLORS, logger
 
 
 def parse_ocr_response(raw_text: str, image_name: str) -> dict:
@@ -23,15 +23,23 @@ def parse_ocr_response(raw_text: str, image_name: str) -> dict:
     Returns:
         Canonical record dictionary with confidence scores.
     """
-    # Try to extract JSON from the response (model may wrap it in markdown)
+    cleaned_text = _clean_ocr_text(raw_text)
+    if _looks_like_prompt_echo(cleaned_text):
+        logger.warning("OCR output for %s looks like prompt echo; returning empty record", image_name)
+        return _empty_record(image_name, raw_text)
+
+    # Only attempt JSON parsing when the response actually looks structured.
     json_str = _extract_json_block(raw_text)
-    
+    if json_str is None:
+        return _parse_from_ocr_text(raw_text, image_name)
+
     try:
         parsed = json.loads(json_str)
+        if not isinstance(parsed, dict):
+            raise json.JSONDecodeError("Top-level JSON is not an object", json_str, 0)
     except json.JSONDecodeError as e:
         logger.warning("Failed to parse OCR JSON for %s: %s", image_name, e)
-        # Return a skeleton record with empty values
-        return _empty_record(image_name, raw_text)
+        return _parse_from_ocr_text(raw_text, image_name)
 
     # Build canonical record
     record = {
@@ -54,19 +62,251 @@ def parse_ocr_response(raw_text: str, image_name: str) -> dict:
     return record
 
 
-def _extract_json_block(text: str) -> str:
+def _extract_json_block(text: str) -> str | None:
     """Extract JSON from text, handling markdown code blocks."""
     # Try to find JSON in ```json ... ``` blocks
     match = re.search(r"```(?:json)?\s*\n?(.*?)\n?```", text, re.DOTALL)
     if match:
         return match.group(1).strip()
 
-    # Try to find raw JSON object
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if match:
-        return match.group(0).strip()
+    stripped = text.strip()
+    if stripped.startswith("{") and stripped.endswith("}"):
+        return stripped
 
+    # Try to find an embedded JSON object only when it looks like real JSON keys are present.
+    match = re.search(r'(\{\s*"[^"]+"\s*:.*\})', text, re.DOTALL)
+    if match:
+        return match.group(1).strip()
+
+    return None
+
+
+def _parse_from_ocr_text(raw_text: str, image_name: str) -> dict:
+    """Fallback parser for OCR/plain-text model outputs."""
+    cleaned_text = _clean_ocr_text(raw_text)
+
+    item_no, item_conf = _extract_item_no(cleaned_text)
+    color, color_conf = _extract_color(cleaned_text)
+    width, width_conf = _extract_measurement(cleaned_text, "CM")
+    weight, weight_conf = _extract_measurement(cleaned_text, "OZ")
+    composition = _extract_composition(cleaned_text)
+    shrinkage = _extract_shrinkage(cleaned_text)
+    fabric_type = _extract_fabric_type(cleaned_text)
+
+    record = {
+        "image": image_name,
+        "item_no": {"value": item_no, "confidence": item_conf},
+        "color": {"value": color, "confidence": color_conf},
+        "width": _normalize_width({"value": width, "confidence": width_conf}),
+        "weight": _normalize_weight({"value": weight, "confidence": weight_conf}),
+        "composition": _normalize_composition(composition),
+        "shrinkage": _normalize_shrinkage(shrinkage),
+        "fabric_type": fabric_type,
+        "color_standardized": _standardize_color(color),
+        "ocr_raw": raw_text,
+        "status": "pending",
+    }
+
+    extracted_fields = sum(
+        1 for value in (
+            item_no,
+            color,
+            width,
+            weight,
+            fabric_type if fabric_type != "Other" else "",
+        ) if value
+    ) + int(bool(composition)) + int(any(shrinkage.values()))
+
+    if extracted_fields == 0:
+        return _empty_record(image_name, raw_text)
+
+    logger.info("Parsed OCR text heuristically for %s (%d fields)", image_name, extracted_fields)
+    return record
+
+
+def _clean_ocr_text(text: str) -> str:
+    """Normalize OCR text for rule-based parsing."""
+    text = text.replace("\r", "\n")
+    text = re.sub(r"<[^>\n]+>", " ", text)
+    text = re.sub(
+        r"(?<!\s)(ITEM\s*NO\.?|COLOR|WEIGHT|WIDTH|COMPOSITION|SHRINKAGE|WEFT|WARP)",
+        r" \1",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{2,}", "\n", text)
     return text.strip()
+
+
+def _looks_like_prompt_echo(text: str) -> bool:
+    """Detect when the model echoed the instruction prompt instead of reading the image."""
+    lowered = text.lower()
+    markers = [
+        "you are a fabric label ocr assistant",
+        "return only valid json",
+        "extract these fields",
+        "confidence score between 0.0 and 1.0",
+    ]
+    return sum(1 for marker in markers if marker in lowered) >= 2
+
+
+def _extract_item_no(text: str) -> tuple[str, float]:
+    """Extract an item/style number from OCR text."""
+    patterns = [
+        r"(?:item|style|art(?:icle)?|model)\s*(?:no|number|#)?\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-/#]{2,})",
+        r"\b([A-Z]{1,4}\d[A-Z0-9\-/#]{2,})\b",
+        r"^([A-Z]{1,4}\d[A-Z0-9\-/#]*)",
+    ]
+    for idx, pattern in enumerate(patterns):
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            value = _cleanup_item_candidate(match.group(1).strip().upper())
+            if value:
+                return value, 0.9 if idx == 0 else 0.65
+    return "", 0.0
+
+
+def _extract_color(text: str) -> tuple[str, float]:
+    """Extract color from OCR text using the configured standard color list."""
+    for color in STANDARD_COLORS:
+        pattern = rf"(?<![A-Za-z]){re.escape(color)}(?![A-Za-z])"
+        if re.search(pattern, text, re.IGNORECASE):
+            return color, 0.8
+
+    match = re.search(r"color\s*[:\-]?\s*([A-Z][A-Z ]{2,20})", text, re.IGNORECASE)
+    if match:
+        cleaned = _cleanup_color_candidate(match.group(1))
+        if cleaned:
+            return cleaned, 0.65
+
+    return "", 0.0
+
+
+def _extract_measurement(text: str, unit: str) -> tuple[str, float]:
+    """Extract width or weight style measurements."""
+    label = "width" if unit.upper() == "CM" else "weight"
+    if unit.upper() == "CM":
+        value_pattern = r"(\d+(?:\.\d+)?)\s*CM"
+    else:
+        value_pattern = r"(\d+(?:\.\d+)?)(?:\.)?[O0]Z"
+
+    label_pattern = rf"{label}\s*[:\-]?\s*{value_pattern}"
+    match = re.search(label_pattern, text, re.IGNORECASE)
+    if match:
+        return f"{match.group(1)}{unit}", 0.85
+
+    match = re.search(value_pattern, text, re.IGNORECASE)
+    if match:
+        return f"{match.group(1)}{unit}", 0.7
+
+    return "", 0.0
+
+
+def _extract_composition(text: str) -> dict[str, int]:
+    """Extract composition percentages from OCR text."""
+    aliases = {
+        "c": "cotton",
+        "cotton": "cotton",
+        "t": "polyester",
+        "poly": "polyester",
+        "polyester": "polyester",
+        "v": "viscose",
+        "viscose": "viscose",
+        "rayon": "rayon",
+        "sp": "spandex",
+        "spandex": "spandex",
+        "elastane": "elastane",
+        "lycra": "lycra",
+        "n": "nylon",
+        "nylon": "nylon",
+        "wool": "wool",
+        "linen": "linen",
+        "silk": "silk",
+        "acrylic": "acrylic",
+        "modal": "modal",
+        "tencel": "tencel",
+        "bamboo": "bamboo",
+    }
+
+    composition = {}
+    material_pattern = "|".join(sorted({*COMPOSITION_MATERIALS, *aliases.keys()}, key=len, reverse=True))
+
+    for match in re.finditer(rf"(\d{{1,3}}(?:\.\d+)?)\s*%?\s*({material_pattern})\b", text, re.IGNORECASE):
+        pct, material = match.group(1), match.group(2)
+        material_key = aliases.get(material.lower(), material.lower())
+        try:
+            pct_val = int(round(float(pct)))
+        except ValueError:
+            continue
+        if 0 <= pct_val <= 100:
+            composition[material_key] = pct_val
+
+    for match in re.finditer(rf"\b({material_pattern})\b\s*[:\-]?\s*(\d{{1,3}}(?:\.\d+)?)\s*%(?![A-Za-z])", text, re.IGNORECASE):
+        material, pct = match.group(1), match.group(2)
+        material_key = aliases.get(material.lower(), material.lower())
+        try:
+            pct_val = int(round(float(pct)))
+        except ValueError:
+            continue
+        if 0 <= pct_val <= 100:
+            composition[material_key] = pct_val
+
+    return composition
+
+
+def _extract_shrinkage(text: str) -> dict[str, float]:
+    """Extract weft/warp shrinkage values from OCR text."""
+    result = {"weft": 0.0, "warp": 0.0}
+    for key in ("weft", "warp"):
+        match = re.search(rf"{key}\s*[:\-\.]?\s*(\d+(?:\.\d+)?)\s*%?", text, re.IGNORECASE)
+        if match:
+            result[key] = float(match.group(1))
+    return result
+
+
+def _extract_fabric_type(text: str) -> str:
+    """Infer fabric type from OCR text."""
+    for fabric_type in FABRIC_TYPES:
+        if re.search(rf"\b{re.escape(fabric_type)}\b", text, re.IGNORECASE):
+            return fabric_type
+    return "Other"
+
+
+def _cleanup_item_candidate(value: str) -> str:
+    """Trim merged color/unit suffixes from compact item-number OCR."""
+    for marker in ("COLOR", "WIDTH", "WEIGHT", "COMPOSITION", "SHRINKAGE"):
+        idx = value.find(marker)
+        if idx > 0:
+            value = value[:idx]
+            break
+
+    for color in sorted(STANDARD_COLORS, key=len, reverse=True):
+        idx = value.find(color.upper())
+        if idx > 0:
+            value = value[:idx]
+            break
+
+    value = re.sub(r"\d+(?:\.\d+)?CM.*$", "", value, flags=re.IGNORECASE)
+    value = re.sub(r"\d+(?:\.\d+)?(?:\.)?[O0]Z.*$", "", value, flags=re.IGNORECASE)
+    value = value.rstrip("-/ ")
+    return value
+
+
+def _cleanup_color_candidate(value: str) -> str:
+    """Extract a standard color from a noisy OCR color candidate."""
+    value_upper = value.upper()
+    for marker in ("WIDTH", "WEIGHT", "COMPOSITION", "SHRINKAGE", "ITEM", "NO"):
+        idx = value_upper.find(marker)
+        if idx > 0:
+            value_upper = value_upper[:idx]
+            break
+
+    for color in sorted(STANDARD_COLORS, key=len, reverse=True):
+        if color.upper() in value_upper:
+            return color
+
+    return value.strip().title() if value.strip() else ""
 
 
 def _get_value(field: Any) -> str:

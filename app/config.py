@@ -34,10 +34,12 @@ LOGS_DIR = BASE_DIR / "logs"
 # ---------------------------------------------------------------------------
 # Backend Settings
 # ---------------------------------------------------------------------------
-OCR_BACKEND = "florence2"  # Choices: "ollama", "florence2"
+OCR_BACKEND = "florence2"  # Choices: "ollama", "florence2", "tesseract"
 OLLAMA_BASE_URL = "http://localhost:11434"
 OLLAMA_MODEL = "moondream:latest"  # Change to your installed vision-capable model
 FLORENCE_MODEL = "microsoft/Florence-2-base"
+TESSERACT_CMD = os.getenv("TESSERACT_CMD", "tesseract")
+TESSERACT_LANG = os.getenv("TESSERACT_LANG", "eng")
 
 # ---------------------------------------------------------------------------
 # OCR Prompt Template

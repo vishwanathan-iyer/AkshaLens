@@ -16,7 +16,15 @@ if str(project_root) not in sys.path:
 
 import streamlit as st
 import json
-from app.config import ensure_folders, OLLAMA_MODEL, FLORENCE_MODEL, OCR_BACKEND, TEMPLATES_DIR, logger
+from app.config import (
+    ensure_folders,
+    OLLAMA_MODEL,
+    FLORENCE_MODEL,
+    OCR_BACKEND,
+    TEMPLATES_DIR,
+    TESSERACT_LANG,
+    logger,
+)
 from ui.theme import inject_custom_css
 from ui.components import render_sidebar_logo
 
@@ -67,8 +75,9 @@ with st.sidebar.expander("⚙️ Advanced Settings", expanded=False):
     if "ocr_backend_override" not in st.session_state:
         st.session_state["ocr_backend_override"] = OCR_BACKEND
 
-    backend_options = ["Ollama", "Florence2"]
-    default_idx = 0 if OCR_BACKEND.lower() == "ollama" else 1
+    backend_options = ["Ollama", "Florence2", "Tesseract"]
+    backend_defaults = {"ollama": 0, "florence2": 1, "tesseract": 2}
+    default_idx = backend_defaults.get(OCR_BACKEND.lower(), 1)
 
     selected_backend = st.selectbox(
         "OCR Engine",
@@ -86,7 +95,7 @@ with st.sidebar.expander("⚙️ Advanced Settings", expanded=False):
         )
         if model_name:
             st.session_state["ollama_model_override"] = model_name
-    else:
+    elif selected_backend == "Florence2":
         model_name = st.text_input(
             "Florence-2 Model",
             value=FLORENCE_MODEL,
@@ -95,6 +104,15 @@ with st.sidebar.expander("⚙️ Advanced Settings", expanded=False):
         )
         if model_name:
             st.session_state["florence_model_override"] = model_name
+    else:
+        model_name = st.text_input(
+            "Tesseract Language",
+            value=TESSERACT_LANG,
+            key="tesseract_lang_setting",
+            help="Tesseract language packs to use, e.g. eng or eng+chi_sim.",
+        )
+        if model_name:
+            st.session_state["tesseract_lang_override"] = model_name
     st.markdown("##### Supplier Templates")
     templates = list(TEMPLATES_DIR.glob("*.json")) if TEMPLATES_DIR.exists() else []
     if templates:
@@ -124,8 +142,12 @@ with st.sidebar.expander("⚙️ Advanced Settings", expanded=False):
     )
 
     # Save overrides to session state
-    if model_name:
+    if model_name and selected_backend == "Ollama":
         st.session_state["ollama_model_override"] = model_name
+    elif model_name and selected_backend == "Florence2":
+        st.session_state["florence_model_override"] = model_name
+    elif model_name and selected_backend == "Tesseract":
+        st.session_state["tesseract_lang_override"] = model_name
     if custom_prompt.strip():
         st.session_state["custom_prompt_override"] = custom_prompt.strip()
 

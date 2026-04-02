@@ -50,6 +50,12 @@ def render():
         engine_name = "Florence-2"
         error_msg = ("The OCR engine (Florence-2 dependencies) are missing.<br/>"
                      "Please install transformers, torch, torchvision, einops, and timm.")
+    elif backend == "tesseract":
+        from services.tesseract_client import check_health as check_tesseract
+        engine_ok = check_tesseract()
+        engine_name = "Tesseract"
+        error_msg = ("The OCR engine (Tesseract) was not found.<br/>"
+                     "Please install Tesseract OCR and set <code>TESSERACT_CMD</code> if it is not on PATH.")
     else:
         from services.ollama_client import check_health as check_ollama
         engine_ok = check_ollama()
