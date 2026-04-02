@@ -1,100 +1,71 @@
 """
-Export Page — Screen 3
------------------------
+Export Page
+-----------
 Generate and download the compiled Excel file from reviewed records.
 """
 
 import os
 import subprocess
+
 import streamlit as st
-from pathlib import Path
 from openpyxl import Workbook
-from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.config import OUTPUT_DIR, REVIEWED_DIR, logger
 from app.lens_runner import get_reviewed_records
+from ui.components import error_box, status_card, success_box
 from ui.theme import inject_custom_css
-from ui.components import (
-    status_card,
-    success_box,
-    warning_box,
-    error_box,
-)
 
 
-def render():
-    """Render the Export page."""
+def render(compact: bool = False):
+    """Render the export page."""
     inject_custom_css()
 
-    st.markdown("## 📊 Export to Excel")
+    st.markdown("### Export" if compact else "## Export to Excel")
 
-    # ---- Stats ----
     records = get_reviewed_records()
     record_count = len(records)
 
-    st.markdown("---")
-
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3 = st.columns(3, gap="small")
     with c1:
-        status_card("✅", record_count, "Approved Records")
+        status_card("Done", record_count, "Approved Records")
     with c2:
         xlsx_path = OUTPUT_DIR / "master.xlsx"
         exists = "Yes" if xlsx_path.exists() else "No"
-        status_card("📄", exists, "Excel Generated")
+        status_card("File", exists, "Excel Generated")
     with c3:
         from app.config import ERROR_DIR
-        error_count = sum(1 for _ in ERROR_DIR.glob("*.json")) if ERROR_DIR.exists() else 0
-        status_card("⚠️", error_count, "Error Records")
 
-    st.markdown("<br/>", unsafe_allow_html=True)
+        error_count = sum(1 for _ in ERROR_DIR.glob("*.json")) if ERROR_DIR.exists() else 0
+        status_card("Warn", error_count, "Error Records")
 
     if record_count == 0:
-        st.markdown("---")
-        st.markdown(
-            """
-            <div style="text-align: center; padding: 3rem 1rem;">
-                <p style="font-size: 3rem;">📊</p>
-                <h3 style="color: #6B7280;">No Approved Records Yet</h3>
-                <p style="color: #9CA3AF;">
-                    Approve some labels in the Review tab first.<br/>
-                    They'll be available for export here.
-                </p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.info("No approved records yet. Approve labels in the review section first.")
         return
 
-    # ---- Data Preview ----
-    st.markdown("---")
-    st.markdown("### 📋 Data Preview")
+    st.markdown("#### Data Preview")
 
     preview_data = []
-    for rec in records:
-        preview_data.append({
-            "Image": rec.get("image", ""),
-            "Item No": _get_val(rec, "item_no"),
-            "Color": rec.get("color_standardized", _get_val(rec, "color")),
-            "Width": _get_val(rec, "width"),
-            "Weight": _get_val(rec, "weight"),
-            "Composition": _format_composition(rec.get("composition", {})),
-            "Shrinkage": _format_shrinkage(rec.get("shrinkage", {})),
-        })
+    for record in records:
+        preview_data.append(
+            {
+                "Image": record.get("image", ""),
+                "Item No": _get_val(record, "item_no"),
+                "Color": record.get("color_standardized", _get_val(record, "color")),
+                "Width": _get_val(record, "width"),
+                "Weight": _get_val(record, "weight"),
+                "Composition": _format_composition(record.get("composition", {})),
+                "Shrinkage": _format_shrinkage(record.get("shrinkage", {})),
+            }
+        )
 
-    st.dataframe(
-        preview_data,
-        use_container_width=True,
-        hide_index=True,
-    )
+    st.dataframe(preview_data, width="stretch", hide_index=True, height=220 if compact else None)
 
-    # ---- Action Buttons ----
-    st.markdown("---")
-    col1, col2, col3 = st.columns([1, 1, 1])
-
+    col1, col2 = st.columns([1, 1], gap="small")
     with col1:
         if st.button(
-            "📥 Generate Excel",
-            use_container_width=True,
+            "Generate Excel",
+            width="stretch",
             key="generate_excel",
             type="primary",
         ):
@@ -103,28 +74,21 @@ def render():
     with col2:
         xlsx_path = OUTPUT_DIR / "master.xlsx"
         if st.button(
-            "📂 Open Excel File",
-            use_container_width=True,
+            "Open Excel File",
+            width="stretch",
             key="open_excel",
             disabled=not xlsx_path.exists(),
         ):
             _open_file(str(xlsx_path))
 
-    with col3:
-        if st.button("🔄 Refresh", use_container_width=True, key="refresh_export"):
-            st.rerun()
-
-    # ---- Download Button ----
-    xlsx_path = OUTPUT_DIR / "master.xlsx"
     if xlsx_path.exists():
-        st.markdown("---")
-        with open(xlsx_path, "rb") as f:
+        with open(xlsx_path, "rb") as file_handle:
             st.download_button(
-                label="⬇️ Download Excel",
-                data=f,
+                label="Download Excel",
+                data=file_handle,
                 file_name="master.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True,
+                width="stretch",
                 key="download_excel",
             )
 
@@ -139,7 +103,6 @@ def _generate_excel(records: list[dict]):
         ws = wb.active
         ws.title = "Fabric Data"
 
-        # ---- Styles ----
         header_font = Font(name="Calibri", bold=True, size=12, color="FFFFFF")
         header_fill = PatternFill(start_color="1E3A8A", end_color="1E3A8A", fill_type="solid")
         header_alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
@@ -153,10 +116,14 @@ def _generate_excel(records: list[dict]):
         )
         alt_fill = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
 
-        # ---- Headers ----
         headers = [
-            "Image Name", "Item No", "Color", "Width",
-            "Weight", "Composition", "Shrinkage",
+            "Image Name",
+            "Item No",
+            "Color",
+            "Width",
+            "Weight",
+            "Composition",
+            "Shrinkage",
         ]
         for col_idx, header in enumerate(headers, 1):
             cell = ws.cell(row=1, column=col_idx, value=header)
@@ -165,16 +132,15 @@ def _generate_excel(records: list[dict]):
             cell.alignment = header_alignment
             cell.border = thin_border
 
-        # ---- Data Rows ----
-        for row_idx, rec in enumerate(records, 2):
+        for row_idx, record in enumerate(records, 2):
             row_data = [
-                rec.get("image", ""),
-                _get_val(rec, "item_no"),
-                rec.get("color_standardized", _get_val(rec, "color")),
-                _get_val(rec, "width"),
-                _get_val(rec, "weight"),
-                _format_composition(rec.get("composition", {})),
-                _format_shrinkage(rec.get("shrinkage", {})),
+                record.get("image", ""),
+                _get_val(record, "item_no"),
+                record.get("color_standardized", _get_val(record, "color")),
+                _get_val(record, "width"),
+                _get_val(record, "weight"),
+                _format_composition(record.get("composition", {})),
+                _format_shrinkage(record.get("shrinkage", {})),
             ]
 
             for col_idx, value in enumerate(row_data, 1):
@@ -182,23 +148,17 @@ def _generate_excel(records: list[dict]):
                 cell.font = cell_font
                 cell.alignment = cell_alignment
                 cell.border = thin_border
-
-                # Alternate row coloring
                 if row_idx % 2 == 0:
                     cell.fill = alt_fill
 
-        # ---- Column Widths ----
         col_widths = [20, 18, 12, 10, 10, 35, 20]
-        for i, width in enumerate(col_widths, 1):
-            ws.column_dimensions[chr(64 + i)].width = width
+        for idx, width in enumerate(col_widths, 1):
+            ws.column_dimensions[chr(64 + idx)].width = width
 
-        # ---- Freeze Header ----
         ws.freeze_panes = "A2"
-
         wb.save(str(xlsx_path))
         logger.info("Excel file generated: %s (%d records)", xlsx_path, len(records))
-        success_box(f"Excel file generated with {len(records)} records!")
-
+        success_box(f"Excel file generated with {len(records)} records.")
     except Exception as e:
         logger.error("Failed to generate Excel: %s", e)
         error_box(f"Failed to generate Excel: {e}")
@@ -216,8 +176,7 @@ def _format_composition(comp: dict) -> str:
     """Format composition dict as readable string."""
     if not comp:
         return ""
-    parts = [f"{k.title()} {v}%" for k, v in comp.items() if v > 0]
-    return ", ".join(parts)
+    return ", ".join(f"{key.title()} {value}%" for key, value in comp.items() if value > 0)
 
 
 def _format_shrinkage(shrink: dict) -> str:
@@ -232,8 +191,8 @@ def _format_shrinkage(shrink: dict) -> str:
 def _open_file(path: str):
     """Open a file with the default system application."""
     try:
-        os.startfile(path)  # Windows
+        os.startfile(path)
     except AttributeError:
-        subprocess.Popen(["xdg-open", path])  # Linux
+        subprocess.Popen(["xdg-open", path])
     except Exception as e:
         st.error(f"Could not open file: {e}")

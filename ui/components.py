@@ -1,18 +1,15 @@
 """
-AkshaLens UI Components — Reusable Widgets
---------------------------------------------
+AkshaLens UI Components
+-----------------------
 Shared UI building blocks for the Streamlit interface.
 """
 
 import streamlit as st
 
 
-# ---------------------------------------------------------------------------
-# Logo
-# ---------------------------------------------------------------------------
 PRIMARY_LOGO_SVG = """
 <div class="logo-container">
-<svg width="200" height="110" viewBox="0 0 220 120" xmlns="http://www.w3.org/2000/svg">
+<svg width="170" height="92" viewBox="0 0 220 120" xmlns="http://www.w3.org/2000/svg">
   <ellipse cx="110" cy="55" rx="90" ry="40" fill="none" stroke="white" stroke-width="3"/>
   <circle cx="110" cy="55" r="18" fill="#F59E0B"/>
   <circle cx="110" cy="55" r="8" fill="#111827"/>
@@ -28,7 +25,7 @@ PRIMARY_LOGO_SVG = """
 
 LOGO_DARK_SVG = """
 <div class="logo-container">
-<svg width="200" height="110" viewBox="0 0 220 120" xmlns="http://www.w3.org/2000/svg">
+<svg width="170" height="92" viewBox="0 0 220 120" xmlns="http://www.w3.org/2000/svg">
   <ellipse cx="110" cy="55" rx="90" ry="40" fill="none" stroke="#1E3A8A" stroke-width="3"/>
   <circle cx="110" cy="55" r="18" fill="#F59E0B"/>
   <circle cx="110" cy="55" r="8" fill="#111827"/>
@@ -44,64 +41,50 @@ LOGO_DARK_SVG = """
 
 
 def render_sidebar_logo():
-    """Render the AkshaLens logo in the sidebar (white variant)."""
+    """Render the AkshaLens logo in the sidebar."""
     st.sidebar.markdown(PRIMARY_LOGO_SVG, unsafe_allow_html=True)
 
 
 def render_main_logo():
-    """Render the AkshaLens logo in the main area (dark variant)."""
+    """Render the AkshaLens logo in the main area."""
     st.markdown(LOGO_DARK_SVG, unsafe_allow_html=True)
 
 
-# ---------------------------------------------------------------------------
-# Confidence Visualization
-# ---------------------------------------------------------------------------
 def confidence_class(score: float) -> str:
     """Return CSS class name for a confidence score."""
     if score >= 0.9:
         return "confidence-high"
-    elif score >= 0.7:
+    if score >= 0.7:
         return "confidence-medium"
-    else:
-        return "confidence-low"
+    return "confidence-low"
 
 
 def confidence_badge(score: float) -> str:
     """Return HTML badge for a confidence score."""
     pct = int(score * 100)
     if score >= 0.9:
-        return f'<span class="badge-high">🟢 {pct}%</span>'
-    elif score >= 0.7:
-        return f'<span class="badge-medium">🟡 {pct}%</span>'
-    else:
-        return f'<span class="badge-low">🔴 {pct}%</span>'
+        return f'<span class="badge-high">{pct}%</span>'
+    if score >= 0.7:
+        return f'<span class="badge-medium">{pct}%</span>'
+    return f'<span class="badge-low">{pct}%</span>'
 
 
 def confidence_emoji(score: float) -> str:
-    """Return emoji indicator for confidence."""
+    """Return a simple confidence marker."""
     if score >= 0.9:
-        return "🟢"
-    elif score >= 0.7:
-        return "🟡"
-    else:
-        return "🔴"
+        return "High"
+    if score >= 0.7:
+        return "Mid"
+    return "Low"
 
 
-# ---------------------------------------------------------------------------
-# Styled Input with Confidence
-# ---------------------------------------------------------------------------
 def styled_field(label: str, value: str, confidence: float, key: str) -> str:
-    """
-    Render a text input with a confidence-colored wrapper.
-    Returns the edited value.
-    """
+    """Render a standard text input with confidence state."""
     css_class = confidence_class(confidence)
     badge_html = confidence_badge(confidence)
 
     st.markdown(
-        f'<div class="{css_class}">'
-        f'<small>{label} {badge_html}</small>'
-        f'</div>',
+        f'<div class="{css_class}"><small>{label} {badge_html}</small></div>',
         unsafe_allow_html=True,
     )
 
@@ -113,11 +96,53 @@ def styled_field(label: str, value: str, confidence: float, key: str) -> str:
     )
 
 
-# ---------------------------------------------------------------------------
-# Status Card
-# ---------------------------------------------------------------------------
+def compact_text_field(label: str, value: str, confidence: float, key: str) -> str:
+    """Render a compact single-row text field."""
+    label_col, input_col, badge_col = st.columns([1.0, 2.7, 0.9], gap="small")
+    with label_col:
+        st.markdown(f'<div class="compact-field-label">{label}</div>', unsafe_allow_html=True)
+    with input_col:
+        updated = st.text_input(
+            label,
+            value=value,
+            key=key,
+            label_visibility="collapsed",
+        )
+    with badge_col:
+        st.markdown(
+            f'<div class="compact-field-badge">{confidence_badge(confidence)}</div>',
+            unsafe_allow_html=True,
+        )
+    return updated
+
+
+def compact_select_field(
+    label: str,
+    options: list[str],
+    index: int,
+    key: str,
+    confidence: float | None = None,
+) -> str:
+    """Render a compact single-row select field."""
+    label_col, input_col, badge_col = st.columns([1.0, 2.7, 0.9], gap="small")
+    with label_col:
+        st.markdown(f'<div class="compact-field-label">{label}</div>', unsafe_allow_html=True)
+    with input_col:
+        selected = st.selectbox(
+            label,
+            options=options,
+            index=index,
+            key=key,
+            label_visibility="collapsed",
+        )
+    with badge_col:
+        badge = '<span class="badge-high">Manual</span>' if confidence is None else confidence_badge(confidence)
+        st.markdown(f'<div class="compact-field-badge">{badge}</div>', unsafe_allow_html=True)
+    return selected
+
+
 def status_card(icon: str, value: int | str, label: str):
-    """Render a status metric card."""
+    """Render a compact status metric card."""
     st.markdown(
         f"""
         <div class="status-card">
@@ -130,97 +155,85 @@ def status_card(icon: str, value: int | str, label: str):
     )
 
 
-# ---------------------------------------------------------------------------
-# Composition Editor
-# ---------------------------------------------------------------------------
 def composition_editor(comp_dict: dict, prefix: str) -> dict:
-    """
-    Render expandable composition percentage inputs.
-
-    Args:
-        comp_dict: Current composition values.
-        prefix: Key prefix for uniqueness.
-
-    Returns:
-        Updated composition dict.
-    """
+    """Render compact composition inputs with visible empty fields."""
     from app.config import COMPOSITION_MATERIALS
 
     updated = {}
 
-    with st.expander("📊 Composition Breakdown", expanded=True):
-        cols = st.columns(3)
+    with st.expander("Composition", expanded=True):
+        cols = st.columns(4, gap="small")
         for idx, material in enumerate(COMPOSITION_MATERIALS):
-            current_val = comp_dict.get(material, 0)
-            if current_val > 0 or material in comp_dict:
-                col = cols[idx % 3]
-                with col:
-                    val = st.number_input(
-                        material.title(),
-                        min_value=0,
-                        max_value=100,
-                        value=int(current_val),
-                        key=f"{prefix}_comp_{material}",
-                        step=1,
-                    )
-                    if val > 0:
-                        updated[material] = val
+            with cols[idx % 4]:
+                st.markdown(f'<div class="compact-field-label-top">{material.title()}</div>', unsafe_allow_html=True)
+                raw_value = st.text_input(
+                    material.title(),
+                    value="" if material not in comp_dict else str(comp_dict.get(material, "")),
+                    key=f"{prefix}_comp_{material}",
+                    label_visibility="collapsed",
+                )
+                if raw_value.strip():
+                    try:
+                        value = int(float(raw_value.strip()))
+                    except ValueError:
+                        continue
+                    if 0 <= value <= 100:
+                        updated[material] = value
 
-        # Allow adding new materials
         total = sum(updated.values())
-        remaining = 100 - total
-
         if total > 0:
             if abs(total - 100) <= 5:
-                st.markdown(
-                    f'<div class="success-box">✅ Total: {total}%</div>',
-                    unsafe_allow_html=True,
-                )
+                st.markdown(f'<div class="success-box">Total: {total}%</div>', unsafe_allow_html=True)
             else:
                 st.markdown(
-                    f'<div class="warning-box">⚠️ Total: {total}% (expected ~100%)</div>',
+                    f'<div class="warning-box"><span class="warning-icon">Warning</span>Total: {total}% (expected about 100%)</div>',
                     unsafe_allow_html=True,
                 )
 
     return updated
 
 
-# ---------------------------------------------------------------------------
-# Shrinkage Editor
-# ---------------------------------------------------------------------------
 def shrinkage_editor(shrink_dict: dict, prefix: str) -> dict:
-    """Render weft/warp shrinkage inputs."""
-    with st.expander("📐 Shrinkage Values", expanded=True):
-        c1, c2 = st.columns(2)
+    """Render compact shrinkage inputs with visible empty fields."""
+    with st.expander("Shrinkage", expanded=True):
+        c1, c2 = st.columns(2, gap="small")
         with c1:
-            weft = st.number_input(
+            st.markdown('<div class="compact-field-label-top">Weft (%)</div>', unsafe_allow_html=True)
+            weft_raw = st.text_input(
                 "Weft (%)",
-                min_value=0.0,
-                max_value=50.0,
-                value=float(shrink_dict.get("weft", 0)),
+                value="" if not shrink_dict.get("weft") else str(shrink_dict.get("weft")),
                 key=f"{prefix}_shrink_weft",
-                step=0.5,
+                label_visibility="collapsed",
             )
         with c2:
-            warp = st.number_input(
+            st.markdown('<div class="compact-field-label-top">Warp (%)</div>', unsafe_allow_html=True)
+            warp_raw = st.text_input(
                 "Warp (%)",
-                min_value=0.0,
-                max_value=50.0,
-                value=float(shrink_dict.get("warp", 0)),
+                value="" if not shrink_dict.get("warp") else str(shrink_dict.get("warp")),
                 key=f"{prefix}_shrink_warp",
-                step=0.5,
+                label_visibility="collapsed",
             )
 
-    return {"weft": weft, "warp": warp}
+    return {
+        "weft": _parse_float_input(weft_raw),
+        "warp": _parse_float_input(warp_raw),
+    }
 
 
-# ---------------------------------------------------------------------------
-# Warning / Info Boxes
-# ---------------------------------------------------------------------------
+def _parse_float_input(value: str) -> float:
+    """Parse a numeric text input, returning 0.0 for blanks/invalid values."""
+    if not value.strip():
+        return 0.0
+    try:
+        return float(value.strip())
+    except ValueError:
+        return 0.0
+
+
 def warning_box(message: str):
     """Render a styled warning box."""
     st.markdown(
-        f'<div class="warning-box"><span class="warning-icon">⚠️</span>{message}</div>',
+        f'<div class="warning-box"><span class="warning-icon">Warning</span>{message}</div>',
         unsafe_allow_html=True,
     )
 
@@ -228,7 +241,7 @@ def warning_box(message: str):
 def error_box(message: str):
     """Render a styled error box."""
     st.markdown(
-        f'<div class="error-box">❌ {message}</div>',
+        f'<div class="error-box">Error: {message}</div>',
         unsafe_allow_html=True,
     )
 
@@ -236,23 +249,6 @@ def error_box(message: str):
 def success_box(message: str):
     """Render a styled success box."""
     st.markdown(
-        f'<div class="success-box">✅ {message}</div>',
+        f'<div class="success-box">{message}</div>',
         unsafe_allow_html=True,
     )
-
-
-# ---------------------------------------------------------------------------
-# Watcher Status Indicator
-# ---------------------------------------------------------------------------
-def watcher_status(is_active: bool):
-    """Show the file watcher status indicator."""
-    if is_active:
-        st.markdown(
-            '<span class="watcher-active">Auto-Processing Active</span>',
-            unsafe_allow_html=True,
-        )
-    else:
-        st.markdown(
-            '<span class="watcher-inactive">Auto-Processing Stopped</span>',
-            unsafe_allow_html=True,
-        )

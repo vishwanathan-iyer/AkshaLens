@@ -89,19 +89,17 @@ def check_health() -> bool:
         return False
 
 
-def chat_with_image(image_path: str, prompt: str, model: str = None) -> str:
+def chat_with_image(image_path: str, model: str = None) -> str:
     """
     Send an image to Florence-2 locally and return OCR text.
 
     Args:
         image_path: Path to the image file.
-        prompt: Unused for Florence-2 OCR mode. Kept for interface compatibility.
         model: Model name (defaults to config value).
 
     Returns:
         OCR text extracted from the image.
     """
-    del prompt
     model_id = model or FLORENCE_MODEL
 
     _load_model_and_processor(model_id)

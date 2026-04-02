@@ -4,7 +4,6 @@ AkshaLens Configuration
 Centralized paths, constants, and startup utilities.
 """
 
-import os
 import sys
 import logging
 from pathlib import Path
@@ -32,43 +31,9 @@ TEMPLATES_DIR = BASE_DIR / "templates"
 LOGS_DIR = BASE_DIR / "logs"
 
 # ---------------------------------------------------------------------------
-# Backend Settings
+# OCR Settings
 # ---------------------------------------------------------------------------
-OCR_BACKEND = "florence2"  # Choices: "ollama", "florence2", "tesseract"
-OLLAMA_BASE_URL = "http://localhost:11434"
-OLLAMA_MODEL = "moondream:latest"  # Change to your installed vision-capable model
 FLORENCE_MODEL = "microsoft/Florence-2-base"
-TESSERACT_CMD = os.getenv("TESSERACT_CMD", "tesseract")
-TESSERACT_LANG = os.getenv("TESSERACT_LANG", "eng")
-
-# ---------------------------------------------------------------------------
-# OCR Prompt Template
-# ---------------------------------------------------------------------------
-OCR_PROMPT = """You are a fabric label OCR assistant. Analyze this fabric label image and extract the following fields. 
-If any text is in Chinese or another non-English language, translate it to English.
-
-Extract these fields:
-- item_no: The item/style number
-- color: The color name  
-- width: The fabric width (format as digits + CM, e.g. "165CM")
-- weight: The fabric weight (format as digits + OZ, e.g. "12.2OZ")
-- composition: Material percentages (e.g. {"cotton": 59, "polyester": 39, "viscose": 1, "spandex": 1})
-- shrinkage: Shrinkage percentages for weft and warp (e.g. {"weft": 14, "warp": 7})
-- fabric_type: One of: Knit, Woven, Denim, Jersey, Rib, Interlock, Fleece, Terry, Satin, Twill
-
-For each text field (item_no, color, width, weight), provide a confidence score between 0.0 and 1.0.
-
-Return ONLY valid JSON in this exact format, no other text:
-{
-  "item_no": {"value": "...", "confidence": 0.0},
-  "color": {"value": "...", "confidence": 0.0},
-  "width": {"value": "...CM", "confidence": 0.0},
-  "weight": {"value": "...OZ", "confidence": 0.0},
-  "composition": {"cotton": 0, "polyester": 0},
-  "shrinkage": {"weft": 0, "warp": 0},
-  "fabric_type": "..."
-}
-"""
 
 # ---------------------------------------------------------------------------
 # Fabric Types & Standard Colors
